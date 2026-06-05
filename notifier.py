@@ -153,14 +153,18 @@ class Notifier:
 
     def notify_transcription_complete(self, text: str = "", max_preview_length: int = 100):
         """
-        Show notification when transcription completes with visual wave.
+        Show notification when transcription completes, with a text preview.
 
         Args:
-            text: The transcribed text (unused, kept for API compatibility)
-            max_preview_length: Unused, kept for API compatibility
+            text: The transcribed text to preview
+            max_preview_length: Maximum characters to show in the preview
         """
+        preview = text.strip()
+        if max_preview_length and len(preview) > max_preview_length:
+            preview = preview[:max_preview_length].rstrip() + "…"
+        message = preview if preview else self.WAVE_COMPLETE
         self._send_notification(
-            title="DictaFlow",
-            message=self.WAVE_COMPLETE,
+            title="DictaFlow — Transcribed",
+            message=message,
             urgency="normal"
         )

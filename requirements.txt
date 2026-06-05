@@ -7,6 +7,11 @@ sounddevice>=0.4.6
 # Speech recognition
 faster-whisper>=0.9.0
 
+# Apple Silicon (macOS arm64) GPU acceleration via MLX.
+# The marker keeps this from being installed on Linux/Windows/Intel, where it
+# is unavailable; the app falls back to faster-whisper on those platforms.
+mlx-whisper>=0.4.0; sys_platform == "darwin" and platform_machine == "arm64"
+
 # Keyboard monitoring
 pynput>=1.7.6
 
@@ -18,4 +23,8 @@ pyperclip>=1.8.2
 
 # Desktop notifications
 desktop-notifier>=5.0.0
+
+# System tray interface
+pystray>=0.19.4
+Pillow>=9.0.0
 

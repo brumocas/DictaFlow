@@ -7,11 +7,18 @@ Press and hold Alt+W (or configured shortcut) to record, release to transcribe.
 import tempfile
 import os
 import sys
+import platform
 from pathlib import Path
 
 # Setup CUDA library paths before importing faster-whisper
 def setup_cuda_library_path():
-    """Ensure CUDA libraries are accessible."""
+    """Ensure CUDA libraries are accessible (Linux + NVIDIA only)."""
+    # CUDA library path workarounds only apply to Linux. On Windows/macOS the
+    # library resolution differs and these /usr/local paths never exist, so we
+    # skip entirely to keep the app portable.
+    if platform.system() != "Linux":
+        return
+
     cuda_paths = [
         "/usr/local/cuda-13.0/targets/x86_64-linux/lib",
         "/usr/local/cuda/targets/x86_64-linux/lib",
@@ -70,7 +77,15 @@ from transcriber import Transcriber
 from keyboard_handler import KeyboardHandler
 from text_inserter import TextInserter
 from notifier import Notifier
-from visual_indicator import get_indicator
+
+# Visual indicator is optional and GUI-dependent; import lazily/defensively so a
+# missing display server or packaging context never crashes the app.
+try:
+    from visual_indicator import get_indicator
+    HAS_VISUAL_INDICATOR = True
+except Exception:
+    get_indicator = None
+    HAS_VISUAL_INDICATOR = False
 
 
 class TranscriptionApp:
@@ -132,14 +147,18 @@ class TranscriptionApp:
         else:
             self.notifier = None
 
-        # Initialize visual indicator
+        # Initialize visual indicator (disabled by default; GUI/display dependent)
         visual_config = self.config.get('visual_indicator', {})
-        if visual_config.get('enabled', True):
-            self.visual_indicator = get_indicator(
-                position=visual_config.get('position', 'top-center'),
-                width=visual_config.get('width', 340),
-                height=visual_config.get('height', 80)
-            )
+        if visual_config.get('enabled', False) and HAS_VISUAL_INDICATOR:
+            try:
+                self.visual_indicator = get_indicator(
+                    position=visual_config.get('position', 'top-center'),
+                    width=visual_config.get('width', 340),
+                    height=visual_config.get('height', 80)
+                )
+            except Exception as e:
+                print(f"⚠️  Visual indicator unavailable: {e}")
+                self.visual_indicator = None
         else:
             self.visual_indicator = None
 
@@ -156,13 +175,19 @@ class TranscriptionApp:
         if self.visual_indicator:
             self.visual_indicator.show("recording")
 
+        if self.notifier:
+            self.notifier.notify_recording_started()
+
         self.recorder.start_recording()
-    
+
     def _on_recording_stop(self):
         """Callback when recording should stop."""
         # Change visual indicator to processing state
         if self.visual_indicator:
             self.visual_indicator.set_state("processing")
+
+        if self.notifier:
+            self.notifier.notify_recording_stopped()
 
         self._process_recording()
     
@@ -213,6 +238,13 @@ class TranscriptionApp:
                 except Exception as e:
                     print(f"⚠️  Error inserting text: {e}")
 
+            # Notify completion with a preview of the transcribed text
+            if self.notifier and transcribed_text:
+                preview_len = self.notifications_config.get('preview_length', 100)
+                self.notifier.notify_transcription_complete(
+                    transcribed_text, max_preview_length=preview_len
+                )
+
             # Hide visual indicator
             if self.visual_indicator:
                 self.visual_indicator.set_state("complete")
@@ -228,66 +260,86 @@ class TranscriptionApp:
                 except OSError:
                     pass
     
-    def run(self):
-        """Run the application."""
+    @property
+    def shortcut_label(self) -> str:
+        """Human-readable trigger shortcut, e.g. 'ALT+W'."""
+        kb = self.config.keyboard
+        return f"{kb['modifier_key'].upper()}+{kb['trigger_key'].upper()}"
+
+    def print_banner(self):
+        """Print the startup banner and model info to stdout."""
         print("=" * 60)
-        print("🎙️  Real-Time Transcription Tool")
+        print("🎙️  DictaFlow — Real-Time Transcription Tool")
         print("=" * 60)
-        
-        keyboard_cfg = self.config.keyboard
-        modifier = keyboard_cfg['modifier_key'].upper()
-        trigger = keyboard_cfg['trigger_key'].upper()
-        
-        print(f"Press and hold {modifier}+{trigger} to record")
-        print(f"Release {modifier}+{trigger} to stop and transcribe")
+
+        shortcut = self.shortcut_label
+        print(f"Press and hold {shortcut} to record")
+        print(f"Release {shortcut} to stop and transcribe")
         if self.text_insertion_enabled:
             print("📝 Transcribed text will be inserted at cursor position")
-        if self.visual_indicator and self.visual_indicator.enabled:
-            print("🎵 Visual wave indicator enabled")
         print("Press Ctrl+C to exit")
         print("=" * 60)
-        
-        # Show model info
+
         model_cfg = self.config.model
-        print(f"\nLoading Whisper model: {model_cfg['size']}...")
-        print(f"   Device: {model_cfg['device']}, Compute: {model_cfg['compute_type']}")
-        
-        # Model is already loaded in Transcriber.__init__
-        print("\n✅ Ready! Press {}+{} to start recording...".format(modifier, trigger))
+        print(f"\nWhisper model: {model_cfg['size']}  "
+              f"(device: {model_cfg['device']}, compute: {model_cfg['compute_type']})")
+        print(f"\n✅ Ready! Press {shortcut} to start recording...")
         print("-" * 60)
-        
-        # Start keyboard listener
+
+    def start_listening(self):
+        """Start the keyboard listener (non-blocking)."""
+        if self.keyboard_handler.listener is not None:
+            return
         self.keyboard_handler.start()
-        
+
+    def stop_listening(self):
+        """Stop the keyboard listener and any in-progress recording."""
+        if self.recorder.is_recording():
+            self.recorder.stop_recording()
+        self.keyboard_handler.stop()
+        self.keyboard_handler.listener = None
+
+    def is_listening(self) -> bool:
+        """Whether the keyboard listener is currently active."""
+        return self.keyboard_handler.listener is not None
+
+    def shutdown(self):
+        """Release all resources. Safe to call multiple times."""
+        self.stop_listening()
+
+    def run(self):
+        """Run the application in blocking CLI mode (Ctrl+C to exit)."""
+        self.print_banner()
+        self.start_listening()
         try:
-            # Keep the program running
             self.keyboard_handler.join()
         except KeyboardInterrupt:
             print("\n🛑 Shutting down...")
-            if self.recorder.is_recording():
-                self.recorder.stop_recording()
-            self.keyboard_handler.stop()
+            self.shutdown()
 
 
 def main():
     """Main entry point."""
     import argparse
-    
-    parser = argparse.ArgumentParser(
-        description="Real-Time Transcription Tool"
-    )
+
+    parser = argparse.ArgumentParser(description="DictaFlow — Real-Time Transcription Tool")
     parser.add_argument(
-        '--config',
-        type=str,
-        default='config.yaml',
+        '--config', type=str, default='config.yaml',
         help='Path to configuration file (default: config.yaml)'
     )
-    
+    parser.add_argument(
+        '--tray', action='store_true',
+        help='Run with a system tray icon (Start/Stop/Quit menu)'
+    )
     args = parser.parse_args()
-    
+
     try:
         app = TranscriptionApp(config_path=args.config)
-        app.run()
+        if args.tray:
+            from tray import run_tray
+            run_tray(app)
+        else:
+            app.run()
     except KeyboardInterrupt:
         print("\n🛑 Interrupted")
     except Exception as e:
