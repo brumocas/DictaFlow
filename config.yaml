@@ -35,6 +35,10 @@ text_insertion:
   auto_capitalize: true  # Automatically capitalize first letter
   add_period: false  # Add period at end if text doesn't end with punctuation
 
+# Visual Indicator Settings (optional on-screen wave overlay; GUI/display dependent)
+visual_indicator:
+  enabled: false  # Disabled by default; not needed when notifications are on
+
 # Desktop Notification Settings
 notifications:
   enabled: true  # Enable/disable all notifications

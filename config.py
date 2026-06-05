@@ -6,8 +6,40 @@ Loads and validates configuration from config.yaml
 
 import yaml
 import os
+import sys
 from pathlib import Path
 from typing import Dict, Any
+
+
+def _resolve_config_path(config_path: str) -> Path:
+    """Locate config.yaml whether running from source or a PyInstaller bundle.
+
+    Search order:
+      1. The path as given (absolute or relative to CWD).
+      2. Next to the executable / project root.
+      3. The PyInstaller bundle dir (sys._MEIPASS) for the shipped default.
+    """
+    given = Path(config_path)
+    if given.is_absolute() and given.exists():
+        return given
+
+    candidates = [given]
+
+    # Directory of the running executable (frozen) or this source file.
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).parent / config_path)
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(meipass) / config_path)
+    else:
+        candidates.append(Path(__file__).parent / config_path)
+
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+
+    # Nothing found; return the first candidate so the caller raises a clear error.
+    return candidates[0]
 
 
 class Config:
@@ -26,8 +58,8 @@ class Config:
     
     def _load_config(self) -> Dict[str, Any]:
         """Load configuration from YAML file."""
-        config_file = Path(self.config_path)
-        
+        config_file = _resolve_config_path(self.config_path)
+
         if not config_file.exists():
             raise FileNotFoundError(
                 f"Configuration file not found: {self.config_path}\n"
