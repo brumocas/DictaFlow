@@ -94,7 +94,7 @@ class Config:
             )
         
         # Validate device
-        valid_devices = ["cpu", "cuda"]
+        valid_devices = ["auto", "cpu", "cuda", "mlx"]
         if self.config['model']['device'] not in valid_devices:
             raise ValueError(
                 f"Invalid device: {self.config['model']['device']}\n"

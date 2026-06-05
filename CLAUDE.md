@@ -28,8 +28,9 @@ pip install pyinstaller
 pyinstaller dictaflow.spec   # -> dist/dictaflow
 ```
 
-**Note:** There are no test or lint commands configured. Releases are built for
-Linux/Windows/macOS via `.github/workflows/release.yml` on every `v*` tag.
+**Note:** There are no test or lint commands configured. Executables are built for
+Linux/Windows/macOS via `.github/workflows/release.yml` on every merge to `main`
+(and on `v*` tags, which additionally publish a GitHub Release). PRs do not build.
 
 ## Architecture
 
@@ -40,7 +41,7 @@ main.py (TranscriptionApp - Orchestrator)
     ├── config.py        → Loads and validates config.yaml
     ├── keyboard_handler.py → Monitors Alt+W trigger via pynput
     ├── audio_recorder.py   → Captures audio via sounddevice (16kHz, mono)
-    ├── transcriber.py      → Whisper model via faster-whisper (GPU/CPU)
+    ├── transcriber.py      → Whisper via faster-whisper (CPU/CUDA) or MLX (Apple Silicon)
     ├── text_inserter.py    → Types text at cursor via pynput
     ├── notifier.py         → Desktop notifications via desktop-notifier
     └── tray.py             → Optional system tray icon (pystray) wrapping the app
@@ -60,7 +61,7 @@ so the tray (or any frontend) can control the recording lifecycle without blocki
 - **Config (config.py)**: YAML parsing, validation (model sizes, devices, compute types)
 - **KeyboardHandler**: Callback-based keyboard events with configurable modifier+trigger
 - **AudioRecorder**: Thread-safe audio capture with lock-protected state and frame buffer
-- **Transcriber**: Whisper model loading with automatic CPU fallback if GPU unavailable
+- **Transcriber**: Pluggable backend — faster-whisper (CPU/CUDA) or mlx-whisper (Apple Silicon), selected from `device` (`auto` by default) with automatic CPU fallback
 - **TextInserter**: Two insertion methods - direct typing or clipboard paste
 - **Notifier**: Desktop notifications with fallback to notify-send CLI
 
@@ -84,7 +85,7 @@ so the tray (or any frontend) can control the recording lifecycle without blocki
 All settings in `config.yaml`:
 
 - **model.size**: tiny, base, small, medium, large-v2, large-v3
-- **model.device**: cpu, cuda
+- **model.device**: auto (MLX on Apple Silicon, else CPU), cpu, cuda, mlx
 - **model.compute_type**: int8, float16, float32
 - **keyboard.modifier_key**: alt, ctrl, shift, super
 - **text_insertion.method**: direct (character-by-character), clipboard (Ctrl+V)
@@ -100,9 +101,14 @@ All settings in `config.yaml`:
 
 ## Platform Notes
 
-- Linux-focused (pynput requires display server)
-- Optional CUDA 13.0+ for GPU acceleration (falls back to CPU automatically)
-- Python 3.11+ required
+Cross-platform: Linux, Windows, and macOS. pynput requires a display server
+(X11/Wayland on Linux; macOS needs Accessibility permission).
+
+- **Linux/Windows + NVIDIA**: optional CUDA acceleration (`setup_cuda_library_path()`
+  is Linux-only and a no-op elsewhere); falls back to CPU automatically.
+- **macOS Apple Silicon**: MLX acceleration via `mlx-whisper` (installed through a
+  platform marker in requirements.txt); falls back to faster-whisper/CPU if absent.
+- Python 3.11+ required (only for running from source — release binaries are standalone).
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

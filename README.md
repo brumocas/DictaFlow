@@ -6,7 +6,7 @@ Real-Time Speech-to-Text Transcription Tool with automatic text insertion.
 
 - 🎙️ **Push-to-Talk Recording**: Press and hold Alt+W to record, release to transcribe
 - ⌨️ **Automatic Text Insertion**: Transcribed text automatically appears at cursor position
-- 🚀 **GPU Acceleration**: Supports CUDA for fast transcription (Linux/NVIDIA)
+- 🚀 **GPU Acceleration**: CUDA on Linux/Windows (NVIDIA) and MLX on Apple Silicon Macs
 - 🔧 **Configurable**: YAML-based configuration for all settings
 - 📱 **Visual Feedback**: Desktop notifications with a transcription preview
 - 🖥️ **System Tray**: Optional tray icon to start/stop dictation and quit
@@ -82,8 +82,10 @@ pyinstaller dictaflow.spec
 # -> dist/dictaflow  (dist/dictaflow.exe on Windows)
 ```
 
-Releases are built automatically for Linux, Windows, and macOS by GitHub
-Actions on every `v*` tag (see `.github/workflows/release.yml`):
+Executables are built automatically for Linux, Windows, and macOS by GitHub
+Actions **whenever code is merged to `main`** (see `.github/workflows/release.yml`).
+Pushing a `v*` tag does the same build **and** publishes a GitHub Release with the
+binaries attached:
 
 ```bash
 git tag v1.0.0
@@ -94,5 +96,8 @@ git push origin v1.0.0
 
 - **Linux**: requires PortAudio (`sudo apt install portaudio19-dev`) and an X11/Wayland
   session for keyboard simulation. CUDA paths are auto-configured.
-- **Windows / macOS**: CUDA setup is skipped; runs on CPU. On macOS grant the app
+- **Windows**: CUDA setup is skipped; uses CUDA if available, else CPU.
+- **macOS**: On Apple Silicon, `device: auto` uses **MLX** GPU acceleration
+  (`mlx-whisper`, installed automatically via a platform marker); Intel Macs and
+  setups without MLX fall back to faster-whisper on CPU. Grant the app
   **Accessibility** and **Microphone** permissions in System Settings → Privacy.

@@ -27,6 +27,16 @@ hiddenimports += collect_submodules("ctranslate2")
 # pystray selects a platform backend at runtime; make sure they are all present.
 hiddenimports += collect_submodules("pystray")
 
+# The MLX backend only exists on macOS arm64. Collect it when available so the
+# macOS build bundles it; on Linux/Windows this is silently skipped.
+if sys.platform == "darwin":
+    try:
+        hiddenimports += collect_submodules("mlx_whisper")
+        hiddenimports += collect_submodules("mlx")
+        datas += collect_data_files("mlx_whisper")
+    except Exception:
+        pass
+
 a = Analysis(
     ["main.py"],
     pathex=[],
