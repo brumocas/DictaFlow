@@ -190,20 +190,15 @@ class Transcriber:
             stderr_redirect = contextlib.nullcontext()
 
         with stdout_redirect, stderr_redirect:
-            try:
-                segments, info = self.model.transcribe(
-                    audio_file,
-                    beam_size=beam_size,
-                    language=language if language != "auto" else None,
-                    verbose=verbose
-                )
-            except TypeError:
-                # verbose parameter might not be available in some versions
-                segments, info = self.model.transcribe(
-                    audio_file,
-                    beam_size=beam_size,
-                    language=language if language != "auto" else None
-                )
+            # Note: faster-whisper's WhisperModel.transcribe() does NOT accept a
+            # `verbose` argument (that's an openai-whisper API). Verbosity here is
+            # handled by the stdout/stderr redirection above, so we never pass it
+            # to the model.
+            segments, info = self.model.transcribe(
+                audio_file,
+                beam_size=beam_size,
+                language=language if language != "auto" else None,
+            )
 
         # Collect text from segments
         text_parts = []

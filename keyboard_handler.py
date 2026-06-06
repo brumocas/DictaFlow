@@ -54,7 +54,34 @@ class KeyboardHandler:
         
         self.modifier_keys = self.MODIFIER_KEYS[self.modifier_key]
         self.listener = None
-    
+        # Virtual key code of the trigger key, captured on press so that the
+        # matching release is recognised even when the OS reports a different
+        # (or missing) `char` for the release event — a common pynput quirk when
+        # a modifier such as Alt is held down.
+        self._trigger_vk = None
+
+    def _is_trigger(self, key) -> bool:
+        """Return True if `key` is the configured trigger key.
+
+        Matches on the typed character first, then falls back to the virtual
+        key code captured at press time. The vk fallback is what makes the
+        release reliable while a modifier is held.
+        """
+        char = getattr(key, "char", None)
+        if char and char.lower() == self.trigger_key:
+            return True
+        vk = getattr(key, "vk", None)
+        if vk is not None and self._trigger_vk is not None and vk == self._trigger_vk:
+            return True
+        return False
+
+    def _stop_recording(self):
+        """Transition out of the recording state and fire the stop callback."""
+        if self.is_recording:
+            self.is_recording = False
+            if self.on_stop:
+                self.on_stop()
+
     def _on_key_press(self, key):
         """Handle key press events."""
         try:
@@ -62,9 +89,13 @@ class KeyboardHandler:
             if key in self.modifier_keys:
                 self.modifier_pressed = True
             # Check for trigger key
-            elif hasattr(key, 'char') and key.char and key.char.lower() == self.trigger_key:
+            elif self._is_trigger(key):
                 self.trigger_pressed = True
-            
+                # Remember the vk so the release matches even if its char differs.
+                vk = getattr(key, "vk", None)
+                if vk is not None:
+                    self._trigger_vk = vk
+
             # Start recording when both keys are pressed
             if self.modifier_pressed and self.trigger_pressed and not self.is_recording:
                 self.is_recording = True
@@ -72,26 +103,23 @@ class KeyboardHandler:
                     self.on_start()
         except AttributeError:
             pass
-    
+
     def _on_key_release(self, key):
-        """Handle key release events."""
+        """Handle key release events.
+
+        Releasing *either* the modifier or the trigger ends the recording. This
+        is intentional: while a modifier is held the trigger's release event can
+        arrive with a different/empty char, so we must not depend solely on the
+        trigger release to stop.
+        """
         try:
-            # Check for modifier key
             if key in self.modifier_keys:
                 self.modifier_pressed = False
-                # If recording, stop and process
-                if self.is_recording:
-                    self.is_recording = False
-                    if self.on_stop:
-                        self.on_stop()
-            # Check for trigger key
-            elif hasattr(key, 'char') and key.char and key.char.lower() == self.trigger_key:
+                self._stop_recording()
+            elif self._is_trigger(key):
                 self.trigger_pressed = False
-                # If recording, stop and process
-                if self.is_recording:
-                    self.is_recording = False
-                    if self.on_stop:
-                        self.on_stop()
+                self._trigger_vk = None
+                self._stop_recording()
         except AttributeError:
             pass
     
